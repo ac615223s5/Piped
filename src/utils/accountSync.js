@@ -50,8 +50,9 @@ export default {
     methods: {
         async usesAccountSync() {
             if (!this.authenticated) return false;
+            // the config is cached for a day, the parameter avoids getting one from before the instance was updated
             if (!supportCheck)
-                supportCheck = this.fetchJson(this.authApiUrl() + "/config").then(
+                supportCheck = this.fetchJson(this.authApiUrl() + "/config", { accountSync: 1 }).then(
                     config => config.accountSync === true,
                 );
             try {
