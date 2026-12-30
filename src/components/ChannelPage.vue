@@ -67,8 +67,8 @@
             <router-link :to="`/playlist?list=UU${channel.id.substring(2)}`">
                 <button class="btn h-full">Play all videos</button>
             </router-link>
-            <input class="input" placeholder="search channel" @keyup.enter="searchChannel" />
-            <select v-if="selectedTab !== 3" v-model="sort" class="select" @change="sortVideos">
+            <input v-model="searchInput" class="input" placeholder="search channel" @keyup.enter="searchChannel" />
+            <select v-if="isSortable" v-model="sort" class="select" @change="sortVideos">
                 <option>newest</option>
                 <option>oldest</option>
                 <option>popular</option>
@@ -76,6 +76,8 @@
         </div>
 
         <hr />
+
+        <p v-if="activeList?.error" class="mt-4 text-center" v-text="activeList.error" />
 
         <div class="video-grid">
             <ContentItem
@@ -118,8 +120,21 @@ export default {
             contentItems: [],
             showGroupModal: false,
             sort: "newest",
-            sortedNextpage: {},
+            searchInput: "",
+            // the sorted lists and the search results look like { url, params, content, nextpage, loading, error }
+            search: null,
         };
+    },
+    computed: {
+        isSortable() {
+            return ["videos", "shorts", "livestreams"].includes(this.getTabName(this.selectedTab));
+        },
+        // the list shown instead of the regular content of the tab, if any
+        activeList() {
+            if (this.search) return this.search;
+            if (this.sort !== "newest") return this.tabs[this.selectedTab]?.contentSorted[this.sort];
+            return null;
+        },
     },
     mounted() {
         this.getChannelData();
@@ -173,19 +188,22 @@ export default {
                 });
         },
         handleScroll() {
-            if (
-                this.loading ||
-                !this.channel ||
-                (this.sort !== "newest" && this.sortedNextpage[this.selectedTab + this.sort] === "end") ||
-                (this.sort === "newest" &&
-                    (!this.channel.nextpage || (this.selectedTab != 0 && !this.tabs[this.selectedTab].tabNextPage)))
-            )
-                return;
+            if (!this.channel || this.channel.error) return;
+            const list = this.activeList;
+            const nextpage = list
+                ? list.nextpage
+                : this.selectedTab == 0
+                  ? this.channel.nextpage
+                  : this.tabs[this.selectedTab]?.tabNextPage;
+            if (!nextpage || (list ? list.loading : this.loading)) return;
+
             if (window.innerHeight + window.scrollY >= document.body.offsetHeight - window.innerHeight) {
+                if (list) {
+                    this.fetchList(list);
+                    return;
+                }
                 this.loading = true;
-                if (this.sort !== "newest") {
-                    this.fetchSortedNextPage();
-                } else if (this.selectedTab == 0) {
+                if (this.selectedTab == 0) {
                     this.fetchChannelNextPage();
                 } else {
                     this.fetchChannelTabNextPage();
@@ -199,20 +217,20 @@ export default {
                 this.channel.nextpage = json.nextpage;
                 this.loading = false;
                 this.updateWatched(json.relatedStreams);
-                this.contentItems.push(...json.relatedStreams);
+                this.channel.relatedStreams.push(...json.relatedStreams);
                 this.fetchDeArrowContent(json.relatedStreams);
             });
         },
         fetchChannelTabNextPage() {
+            const tab = this.tabs[this.selectedTab];
             this.fetchJson(this.apiUrl() + "/channels/tabs", {
-                data: this.tabs[this.selectedTab].data,
-                nextpage: this.tabs[this.selectedTab].tabNextPage,
+                data: tab.data,
+                nextpage: tab.tabNextPage,
             }).then(json => {
-                this.tabs[this.selectedTab].tabNextPage = json.nextpage;
+                tab.tabNextPage = json.nextpage;
                 this.loading = false;
-                this.contentItems.push(...json.content);
+                tab.content.push(...json.content);
                 this.fetchDeArrowContent(json.content);
-                this.tabs[this.selectedTab].content = this.contentItems;
             });
         },
         subscribeHandler() {
@@ -241,13 +259,17 @@ export default {
             }
             return translatedTabName;
         },
+        getTabName(index) {
+            return this.tabs[index]?.name ?? "videos";
+        },
         loadTab(index) {
             this.selectedTab = index;
             this.sort = "newest";
+            this.clearSearch();
 
             // update the tab query in the url path
             const url = new URL(window.location);
-            url.searchParams.set("tab", this.tabs[index].name ?? "videos");
+            url.searchParams.set("tab", this.getTabName(index));
             window.history.replaceState(window.history.state, "", url);
 
             if (index == 0) {
@@ -262,67 +284,76 @@ export default {
             this.fetchJson(this.apiUrl() + "/channels/tabs", {
                 data: this.tabs[index].data,
             }).then(tab => {
-                this.contentItems = this.tabs[index].content = tab.content;
+                this.tabs[index].content = tab.content;
+                this.tabs[index].tabNextPage = tab.nextpage;
                 this.fetchDeArrowContent(tab.content);
-                this.tabs[this.selectedTab].tabNextPage = tab.nextpage;
+                // the user might have switched to something else in the meantime
+                if (this.selectedTab === index && !this.activeList) this.contentItems = this.tabs[index].content;
             });
+        },
+        showTabContent() {
+            this.contentItems =
+                (this.selectedTab == 0 ? this.channel.relatedStreams : this.tabs[this.selectedTab].content) ?? [];
         },
         sortVideos() {
+            this.clearSearch();
             if (this.sort === "newest") {
-                this.contentItems =
-                    this.selectedTab == 0 ? this.channel.relatedStreams : this.tabs[this.selectedTab].content;
-            } else {
-                if (this.tabs[this.selectedTab].contentSorted[this.sort]) {
-                    this.contentItems = this.tabs[this.selectedTab].contentSorted[this.sort];
-                    return;
-                }
-                this.contentItems = this.tabs[this.selectedTab].contentSorted[this.sort] = [];
-                this.fetchSortedNextPage();
+                this.showTabContent();
+                return;
             }
+            const sorted = this.tabs[this.selectedTab].contentSorted;
+            if (!sorted[this.sort] || sorted[this.sort].error) {
+                sorted[this.sort] = this.createList(`/tab/${this.getTabName(this.selectedTab)}`, { sort: this.sort });
+                this.fetchList(sorted[this.sort]);
+            }
+            this.contentItems = sorted[this.sort].content;
         },
-        fetchSortedNextPage() {
-            let continuation = this.sortedNextpage[this.selectedTab + this.sort];
-            let api = this.tabs[this.selectedTab].name;
-            if (this.selectedTab === 0) {
-                api = "videos";
-            } else if (api === "livestreams") {
-                api = "streams";
+        searchChannel() {
+            const query = this.searchInput.trim();
+            this.sort = "newest";
+            if (!query) {
+                this.clearSearch();
+                this.showTabContent();
+                return;
             }
-            api = `${this.invidiousApiUrl()}/api/v1/channels/${this.channel.id}/${api}?sort_by=${this.sort}`;
-            if (continuation) {
-                api += `&continuation=${continuation}`;
-            }
-            this.fetchJson(api).then(data => {
-                let videos = data.videos;
-                videos = videos.map(video => {
-                    return {
-                        url: `/watch?v=${video.videoId}`,
-                        type: "stream",
-                        title: video.title,
-                        thumbnail: `https://pipedproxy.stellar.afs.ovh/vi/${video.videoId}/hqdefault.jpg?host=i.ytimg.com`,
-                        uploaderName: video.author,
-                        uploaderUrl: video.authorUrl,
-                        // uploaderAvatar: null,
-                        uploadedDate: video.publishedText,
-                        shortDescription: video.description,
-                        duration: video.lengthSeconds,
-                        views: video.viewCount,
-                        uploaded: video.published * 1000,
-                        uploaderVerified: video.authorVerified,
-                        isShort: this.selectedTab === 1,
-                    };
-                });
-                this.tabs[this.selectedTab].contentSorted[this.sort] = this.contentItems =
-                    this.contentItems.concat(videos);
-                if (data.continuation === undefined) {
-                    data.continuation = "end";
-                }
-                this.sortedNextpage[this.selectedTab + this.sort] = data.continuation;
-                this.loading = false;
-            });
+            this.search = this.createList("/search", { q: query });
+            this.contentItems = this.search.content;
+            this.fetchList(this.search);
         },
-        searchChannel(e) {
-            window.location.href = `${this.invidiousApiUrl()}/search?q=channel%3A${this.channel.id}+${e.target.value}`;
+        clearSearch() {
+            this.search = null;
+            this.searchInput = "";
+        },
+        createList(path, params) {
+            return {
+                url: `${this.apiUrl()}/channel/${this.channel.id}${path}`,
+                params,
+                content: [],
+                nextpage: null,
+                loading: false,
+                error: null,
+            };
+        },
+        async fetchList(list) {
+            list.loading = true;
+            try {
+                const params = list.nextpage ? { ...list.params, nextpage: list.nextpage } : list.params;
+                const json = await this.fetchJson(list.url, params);
+                if (json.error) throw new Error(json.message ?? json.error);
+                list.nextpage = json.nextpage;
+                // use the reactive items, as they get modified below
+                const start = list.content.length;
+                list.content.push(...json.content);
+                const items = list.content.slice(start);
+                this.updateWatched(items);
+                this.fetchDeArrowContent(items);
+            } catch (e) {
+                console.error(e);
+                list.nextpage = null;
+                list.error = e.message;
+            } finally {
+                list.loading = false;
+            }
         },
     },
 };

@@ -304,6 +304,7 @@
                             <option>top</option>
                             <option>new</option>
                         </select>
+                        <p v-if="shownComments.error" class="mt-8 text-center" v-text="shownComments.error" />
                         <CommentItem
                             v-for="comment in shownComments.comments"
                             :key="comment.commentId"
@@ -580,65 +581,30 @@ export default {
         toggleComments() {
             this.showComments = !this.showComments;
             if (this.showComments && this.comments === null) {
-                this.fetchComments();
+                this.getComments();
             }
         },
-        sortComments() {
-            if (this.commentSort === "new") {
-                if (!this.commentsNew) {
-                    this.commentsNew = { comments: [] };
-                    this.loading = true;
-                    this.fetchNewComments();
-                }
-                this.shownComments = this.commentsNew;
-            } else {
+        async sortComments() {
+            if (this.commentSort !== "new") {
                 this.shownComments = this.comments;
+                return;
             }
-        },
-        fetchNewComments() {
-            let api = `${this.invidiousApiUrl()}/api/v1/comments/${this.getVideoId()}/?sort_by=new`;
-            if (this.commentsNew.nextpage?.id) {
-                api += `&continuation=${this.commentsNew.nextpage.id}`;
-            }
-            this.fetchJson(api).then(data => {
-                let comments = data.comments;
-                comments = comments.map(comment => {
-                    return {
-                        author: comment.author,
-                        thumbnail: comment.authorThumbnails[0].url,
-                        commentId: comment.commentId,
-                        commentText: comment.content,
-                        commentedTime: comment.publishedText,
-                        commentorUrl: comment.authorUrl,
-                        repliesPage: comment.replies
-                            ? JSON.stringify({
-                                  url: "https://www.youtube.com/watch?v=" + this.getVideoId(),
-                                  id: comment.replies.continuation,
-                              })
-                            : null,
-                        replyCount: comment.replies ? comment.replies.replyCount : 0,
-                        likeCount: comment.likeCount,
-                        hearted: comment.creatorHeart != undefined,
-                        pinned: comment.isPinned,
-                        verified: comment.verified,
-                        creatorReplied: false, //not supported
-                        channelOwner: comment.authorIsChannelOwner,
-                    };
-                });
-                this.commentsNew.comments = this.commentsNew.comments.concat(comments);
-                this.commentsNew.nextpage = {
-                    nextpage: "https://www.youtube.com/watch?v=" + this.getVideoId(),
-                    id: data.continuation,
-                    commentCount: data.commentCount,
-                };
-                if (data.continuation === undefined) {
-                    this.commentsNew.nextpage = "end";
+            if (!this.commentsNew || this.commentsNew.error) {
+                this.commentsNew = { comments: [] };
+                this.shownComments = this.commentsNew;
+                try {
+                    const json = await this.fetchComments("newest");
+                    this.commentsNew = json.error ? { comments: [], error: json.message ?? json.error } : json;
+                } catch (e) {
+                    this.commentsNew = { comments: [], error: e.message };
                 }
-                this.loading = false;
-            });
+                // the user might have switched back in the meantime
+                if (this.commentSort !== "new") return;
+            }
+            this.shownComments = this.commentsNew;
         },
-        fetchComments() {
-            return this.fetchJson(this.apiUrl() + "/comments/" + this.getVideoId());
+        fetchComments(sort) {
+            return this.fetchJson(this.apiUrl() + "/comments/" + this.getVideoId(), sort ? { sort } : undefined);
         },
         onChange() {
             this.setPreference("autoplay", this.selectedAutoPlay, true);
@@ -761,21 +727,16 @@ export default {
             return false;
         },
         handleScroll() {
-            if (this.loading || !this.comments || !this.comments.nextpage) return;
+            const shown = this.shownComments;
+            if (this.loading || !shown?.nextpage) return;
             if (window.innerHeight + window.scrollY >= this.$refs.comments?.offsetHeight - window.innerHeight) {
                 this.loading = true;
-                if (this.commentSort === "new") {
-                    if (this.commentsNew.nextpage !== "end") {
-                        this.fetchNewComments();
-                    }
-                    return;
-                }
                 this.fetchJson(this.apiUrl() + "/nextpage/comments/" + this.getVideoId(), {
-                    nextpage: this.comments.nextpage,
+                    nextpage: shown.nextpage,
                 }).then(json => {
-                    this.comments.nextpage = json.nextpage;
+                    shown.nextpage = json.nextpage;
                     this.loading = false;
-                    this.comments.comments = this.comments.comments.concat(json.comments);
+                    shown.comments = shown.comments.concat(json.comments);
                 });
             }
         },
