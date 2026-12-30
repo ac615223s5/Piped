@@ -167,44 +167,24 @@ export default {
         async bookmarkPlaylist() {
             if (!this.playlist) return;
 
-            if (this.isBookmarked) {
-                this.removePlaylistBookmark();
-                return;
-            }
-
-            if (window.db) {
-                const playlistId = this.$route.query.list;
-                var tx = window.db.transaction("playlist_bookmarks", "readwrite");
-                var store = tx.objectStore("playlist_bookmarks");
-                store.put({
-                    playlistId: playlistId,
-                    name: this.playlist.name,
-                    uploader: this.playlist.uploader,
-                    uploaderUrl: this.playlist.uploaderUrl,
-                    thumbnail: this.playlist.thumbnailUrl,
-                    uploaderAvatar: this.playlist.uploaderAvatar,
-                    videos: this.playlist.videos,
-                });
-                this.isBookmarked = true;
-            }
-        },
-        async removePlaylistBookmark() {
-            var tx = window.db.transaction("playlist_bookmarks", "readwrite");
-            var store = tx.objectStore("playlist_bookmarks");
-            store.delete(this.$route.query.list);
-            this.isBookmarked = false;
+            const playlistId = this.$route.query.list;
+            const success = this.isBookmarked
+                ? await this.deletePlaylistBookmark(playlistId)
+                : await this.createPlaylistBookmark({
+                      playlistId: playlistId,
+                      name: this.playlist.name,
+                      uploader: this.playlist.uploader,
+                      uploaderUrl: this.playlist.uploaderUrl,
+                      thumbnail: this.playlist.thumbnailUrl,
+                      uploaderAvatar: this.playlist.uploaderAvatar,
+                      videos: this.playlist.videos,
+                  });
+            if (success) this.isBookmarked = !this.isBookmarked;
         },
         async isPlaylistBookmarked() {
-            // needed in order to change the is bookmarked var later
-            const App = this;
             const playlistId = this.$route.query.list;
-            var tx = window.db.transaction("playlist_bookmarks", "readwrite");
-            var store = tx.objectStore("playlist_bookmarks");
-            var req = store.openCursor(playlistId);
-            req.onsuccess = function (e) {
-                var cursor = e.target.result;
-                App.isBookmarked = cursor ? true : false;
-            };
+            const bookmarks = await this.getPlaylistBookmarks();
+            this.isBookmarked = bookmarks.some(bookmark => bookmark.playlistId === playlistId);
         },
     },
 };

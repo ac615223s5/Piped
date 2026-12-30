@@ -70,14 +70,17 @@ export default {
                         const subscriptions = await this.fetchSubscriptions();
                         const channelGroups = await this.getChannelGroups();
                         for (let group of channelGroups) {
+                            let changed = false;
                             for (let i = 0; i < group.channels.length; i++) {
                                 const tooShortChannelId = group.channels[i];
                                 const foundChannel = subscriptions.find(
                                     channel => channel.url.substr(-11) == tooShortChannelId,
                                 );
-                                if (foundChannel) group.channels[i] = foundChannel.url.substr(-24);
+                                if (!foundChannel || foundChannel.url.substr(-24) == tooShortChannelId) continue;
+                                group.channels[i] = foundChannel.url.substr(-24);
+                                changed = true;
                             }
-                            this.createOrUpdateChannelGroup(group);
+                            if (changed) this.createOrUpdateChannelGroup(group);
                         }
                     }
                 })();

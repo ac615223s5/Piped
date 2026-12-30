@@ -1,6 +1,7 @@
 import { createApp } from "vue";
 import router from "@/router/router.js";
 import App from "./App.vue";
+import accountSync from "@/utils/accountSync.js";
 
 import TimeAgo from "javascript-time-ago";
 
@@ -248,40 +249,6 @@ const mixin = {
             elem.download = filename;
             elem.click();
             elem.remove();
-        },
-        async getChannelGroups() {
-            return new Promise(resolve => {
-                let channelGroups = [];
-                var tx = window.db.transaction("channel_groups", "readonly");
-                var store = tx.objectStore("channel_groups");
-                const cursor = store.index("groupName").openCursor();
-                cursor.onsuccess = e => {
-                    const cursor = e.target.result;
-                    if (cursor) {
-                        const group = cursor.value;
-                        channelGroups.push({
-                            groupName: group.groupName,
-                            channels: JSON.parse(group.channels),
-                        });
-                        cursor.continue();
-                    } else {
-                        resolve(channelGroups);
-                    }
-                };
-            });
-        },
-        createOrUpdateChannelGroup(group) {
-            var tx = window.db.transaction("channel_groups", "readwrite");
-            var store = tx.objectStore("channel_groups");
-            store.put({
-                groupName: group.groupName,
-                channels: JSON.stringify(group.channels),
-            });
-        },
-        deleteChannelGroup(groupName) {
-            var tx = window.db.transaction("channel_groups", "readwrite");
-            var store = tx.objectStore("channel_groups");
-            store.delete(groupName);
         },
         async getLocalPlaylist(playlistId) {
             return await new Promise(resolve => {
@@ -657,4 +624,5 @@ const app = createApp(App);
 app.use(i18n);
 app.use(router);
 app.mixin(mixin);
+app.mixin(accountSync);
 app.mount("#app");

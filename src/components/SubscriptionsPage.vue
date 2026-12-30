@@ -193,8 +193,6 @@ export default {
         });
 
         this.channelGroups.push(this.selectedGroup);
-        if (!window.db) return;
-
         this.loadChannelGroups();
     },
     activated() {
@@ -266,8 +264,7 @@ export default {
 
             // create a new group with the same info and delete the old one
             this.selectedGroup.groupName = newGroupName;
-            this.createOrUpdateChannelGroup(this.selectedGroup);
-            this.deleteChannelGroup(oldGroupName);
+            this.renameChannelGroup(oldGroupName, this.selectedGroup);
 
             this.showEditGroupModal = false;
         },

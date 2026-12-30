@@ -107,8 +107,6 @@ export default {
 
         this.selectedFilter = this.getPreferenceString("feedFilter") ?? "all";
 
-        if (!window.db) return;
-
         this.loadChannelGroups();
     },
     activated() {

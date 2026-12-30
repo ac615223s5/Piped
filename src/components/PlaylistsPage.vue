@@ -85,7 +85,7 @@
                 :title="playlist.name"
                 v-text="playlist.name"
             />
-            <router-link :to="playlist.uploaderUrl" class="flex items-center">
+            <router-link :to="playlist.uploaderUrl || '/'" class="flex items-center">
                 <img class="h-32px w-32px rounded-full" :src="playlist.uploaderAvatar" />
                 <span class="ml-3 hover:underline" v-text="playlist.uploader" />
             </router-link>
@@ -239,23 +239,12 @@ export default {
             await this.addVideosToPlaylist(newPlaylist.playlistId, videoIds);
         },
         async loadPlaylistBookmarks() {
-            if (!window.db) return;
-            var tx = window.db.transaction("playlist_bookmarks", "readonly");
-            var store = tx.objectStore("playlist_bookmarks");
-            const cursorRequest = store.openCursor();
-            cursorRequest.onsuccess = e => {
-                const cursor = e.target.result;
-                if (cursor) {
-                    this.bookmarks.push(cursor.value);
-                    cursor.continue();
-                }
-            };
+            this.bookmarks = await this.getPlaylistBookmarks();
         },
         async removeBookmark(index) {
-            var tx = window.db.transaction("playlist_bookmarks", "readwrite");
-            var store = tx.objectStore("playlist_bookmarks");
-            store.delete(this.bookmarks[index].playlistId);
-            this.bookmarks.splice(index, 1);
+            const { playlistId } = this.bookmarks[index];
+            if (await this.deletePlaylistBookmark(playlistId))
+                this.bookmarks = this.bookmarks.filter(bookmark => bookmark.playlistId != playlistId);
         },
     },
 };
