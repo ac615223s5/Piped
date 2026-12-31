@@ -81,6 +81,8 @@
         "donations": "Development donations",
         "minimize_comments": "Minimize Comments",
         "show_comments": "Show Comments",
+        "show_chat": "Show Chat",
+        "hide_chat": "Hide Chat",
         "minimize_description": "Minimize Description",
         "show_description": "Show Description",
         "minimize_recommendations": "Minimize Recommendations",
@@ -211,7 +213,15 @@
         "license": "License",
         "visibility": "Visibility",
         "chapters_horizontal": "Horizontal",
-        "chapters_vertical": "Vertical"
+        "chapters_vertical": "Vertical",
+        "live_chat": "Live chat",
+        "live_chat_replay": "Chat replay",
+        "live_chat_top": "Top messages",
+        "live_chat_all": "All messages",
+        "live_chat_loading": "Loading chat…",
+        "live_chat_failed": "The chat couldn't be loaded.",
+        "live_chat_empty": "No messages yet.",
+        "live_chat_newest": "Newest messages"
     },
     "search": {
         "did_you_mean": "Did you mean: {0}?",

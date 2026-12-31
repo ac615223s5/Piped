@@ -52,6 +52,12 @@
                         </div>
                     </Teleport>
                     <div v-if="video && isMobile">
+                        <LiveChat
+                            v-if="video.liveChat && !isEmbed"
+                            :video-id="video.id"
+                            :replay="!video.livestream"
+                            :time="currentTime"
+                        />
                         <ChaptersBar
                             v-if="video?.chapters?.length > 0 && showChapters"
                             :mobile-layout="isMobile"
@@ -316,7 +322,13 @@
                     </div>
                 </div>
             </div>
-            <div v-if="video && !isMobile" class="max-w-88 flex-none">
+            <div v-if="video && !isMobile" class="max-w-88 flex-none" :class="{ 'w-88': video.liveChat }">
+                <LiveChat
+                    v-if="video.liveChat && !isEmbed"
+                    :video-id="video.id"
+                    :replay="!video.livestream"
+                    :time="currentTime"
+                />
                 <ChaptersBar
                     v-if="video?.chapters?.length > 0 && showChapters"
                     :mobile-layout="isMobile"
@@ -358,6 +370,7 @@ import VideoPlayer from "./VideoPlayer.vue";
 import ContentItem from "./ContentItem.vue";
 import ErrorHandler from "./ErrorHandler.vue";
 import CommentItem from "./CommentItem.vue";
+import LiveChat from "./LiveChat.vue";
 import ChaptersBar from "./ChaptersBar.vue";
 import PlaylistAddModal from "./PlaylistAddModal.vue";
 import ShareModal from "./ShareModal.vue";
@@ -375,6 +388,7 @@ export default {
         ContentItem,
         ErrorHandler,
         CommentItem,
+        LiveChat,
         ChaptersBar,
         PlaylistAddModal,
         ShareModal,

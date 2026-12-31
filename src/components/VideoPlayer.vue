@@ -342,7 +342,9 @@ export default {
 
             if (this.video.livestream) {
                 uri = this.video.hls;
-                mime = "application/x-mpegURL";
+                // Shaka only knows the lowercase type, and leaves everything else to the browser if that claims to
+                // support it. The HLS support of Chrome can't rewind, the one of Apple's browsers can.
+                mime = navigator.vendor.startsWith("Apple") ? "application/x-mpegURL" : "application/x-mpegurl";
             } else if (
                 this.video.audioStreams.length > 0 &&
                 !lbry &&
@@ -406,7 +408,22 @@ export default {
 
                     localPlayer.addEventListener("error", event => this.onPlayerError(event.detail));
 
+                    // The audio segments of YouTube's livestreams are plain AAC, but are named seg.ts. Shaka trusts the
+                    // extension and never gets the audio in sync with the video, so playback doesn't start. Give them
+                    // the right extension in the playlists, and request them with the original one.
+                    // Audio segments have /goap/ in their url. Based on https://github.com/TeamPiped/Piped/pull/4274
+                    const { RequestType } = this.$shaka.net.NetworkingEngine;
+                    localPlayer.getNetworkingEngine().registerResponseFilter((type, response) => {
+                        if (type !== RequestType.MANIFEST) return;
+                        const text = new TextDecoder().decode(response.data);
+                        if (!text.startsWith("#EXTM3U")) return;
+                        const renamed = text.replace(/^(.*\/goap\/.*\/file\/seg)\.ts(?=\?|$)/gm, "$1.aac");
+                        if (renamed !== text) response.data = new TextEncoder().encode(renamed).buffer;
+                    });
+
                     localPlayer.getNetworkingEngine().registerRequestFilter((_type, request) => {
+                        request.uris[0] = request.uris[0].replace(/(\/goap\/.*\/file\/seg)\.aac(?=\?|$)/, "$1.ts");
+
                         // read the proxy off the video every time, since refreshing
                         // the streams can hand us a different one
                         const proxyURL = new URL(component.video.proxyUrl);
@@ -528,6 +545,8 @@ export default {
                 const videoEl = this.$refs.videoEl;
                 if (videoEl?.currentTime > 0) {
                     this.resumeTime = videoEl.currentTime;
+                    // positions of a livestream are relative to the loaded playlist, so remember the distance to its end
+                    if (this.video.livestream) this.resumeTime = this.$player.seekRange().end - videoEl.currentTime;
                     this.resumePlaying = !videoEl.paused;
                 }
 
@@ -685,7 +704,12 @@ export default {
 
             var startTime = 0;
 
-            if (this.resumeTime !== null) {
+            if (this.video.livestream) {
+                // start with the live position, negative times are relative to it
+                startTime = this.resumeTime > 30 ? -this.resumeTime : null;
+                this.resumeTime = null;
+                this.initialSeekComplete = true;
+            } else if (this.resumeTime !== null) {
                 // reloading after a stream refresh, pick up where we left off
                 startTime = this.resumeTime;
                 this.resumeTime = null;
@@ -832,7 +856,7 @@ export default {
             if (new Date().getTime() - this.lastUpdate < 500) return;
             this.lastUpdate = new Date().getTime();
 
-            if (!this.initialSeekComplete || !this.video.id || !window.db) return;
+            if (!this.initialSeekComplete || !this.video.id || !window.db || this.video.livestream) return;
 
             var tx = window.db.transaction("watch_history", "readwrite");
             var store = tx.objectStore("watch_history");
@@ -916,7 +940,7 @@ export default {
             }
         },
         setupSeekbarPreview() {
-            if (!this.video.previewFrames) return;
+            if (!this.video.previewFrames?.length) return;
             let seekBar = document.querySelector(".shaka-seek-bar");
             // load the thumbnail preview when the user moves over the seekbar
             seekBar.addEventListener("mousemove", e => {
